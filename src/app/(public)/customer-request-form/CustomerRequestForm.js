@@ -80,6 +80,44 @@ import dynamic from "next/dynamic";
 import getEmojiFlag from "@/app/utils/isoMap";
 import { getUnitCode } from "@/app/utils/containerUnitCodes";
 
+const EMPTY_ESTIMATED_PRICE_RANGE = {
+  min_total_rate: null,
+  max_total_rate: null,
+  total_rate: null,
+  min_currency: null,
+  max_currency: null,
+};
+
+/** Format estimated freight using API currency codes (e.g. "USD 120.5 - USD 200"). */
+function formatEstimatedFreightPrice(range) {
+  const min = range?.min_total_rate;
+  const max = range?.max_total_rate;
+  if (min == null || max == null) return null;
+
+  const minCur = String(range?.min_currency || "USD").toUpperCase();
+  const maxCur = String(range?.max_currency || "USD").toUpperCase();
+  const formatNum = (n) =>
+    Number(n).toLocaleString(undefined, {
+      maximumFractionDigits: 2,
+    });
+
+  // Same currency (USD or otherwise) → range with currency on both sides
+  if (minCur === maxCur) {
+    return `${minCur} ${formatNum(min)} - ${maxCur} ${formatNum(max)}`;
+  }
+
+  // Different currencies: prefer the USD side if present
+  if (minCur === "USD") {
+    return `USD ${formatNum(min)}`;
+  }
+  if (maxCur === "USD") {
+    return `USD ${formatNum(max)}`;
+  }
+
+  // Different, neither USD → min with its currency
+  return `${minCur} ${formatNum(min)}`;
+}
+
 function CargoButton({ hasContainerDetailsError, form, handleAddCargoClick }) {
   const [pulse, setPulse] = useState(false);
 
@@ -184,7 +222,8 @@ const ListAttachments = ({ data = [], onDelete }) => {
   );
 };
 
-const Pulse_url = process.env.NEXT_PUBLIC_PULSE_BASE_URL || "http://127.0.0.1:8000";
+const Pulse_url =
+  process.env.NEXT_PUBLIC_PULSE_BASE_URL || "http://127.0.0.1:8000";
 
 const CustomerRequestForm = (
   data = {
@@ -213,11 +252,9 @@ const CustomerRequestForm = (
   const router = useRouter();
   const [isCheckingData, setIsCheckingData] = useState(true);
   const [isTariffChecking, setIsTariffChecking] = useState(false);
-  const [estimatedPriceRange, setEstimatedPriceRange] = useState({
-    min_total_rate: null,
-    max_total_rate: null,
-    total_rate: null,
-  });
+  const [estimatedPriceRange, setEstimatedPriceRange] = useState(
+    EMPTY_ESTIMATED_PRICE_RANGE,
+  );
 
   // ALL HOOKS MUST BE CALLED BEFORE ANY CONDITIONAL RETURNS
   const [filteredOriginData, setFilteredOriginData] = useState(
@@ -589,10 +626,10 @@ const CustomerRequestForm = (
 
   useEffect(() => {
     if (!originCode || !destinationCode) {
-      setEstimatedPriceRange({ min_total_rate: null, max_total_rate: null, total_rate: null });
+      setEstimatedPriceRange(EMPTY_ESTIMATED_PRICE_RANGE);
       return;
     }
-    setEstimatedPriceRange({ min_total_rate: null, max_total_rate: null, total_rate: null });
+    setEstimatedPriceRange(EMPTY_ESTIMATED_PRICE_RANGE);
     let unit;
     if (serviceForPayload === "FCL") {
       const cargoType = containerList.type ?? activeType ?? "GC";
@@ -607,7 +644,8 @@ const CustomerRequestForm = (
       unit = "KG";
     }
     const readyDate = form.values?.result?.[0]?.origin?.ready_date;
-    const shipmentTerms = form.values?.result?.[0]?.origin?.shipment_type?.slice(0, 3);
+    const shipmentTerms =
+      form.values?.result?.[0]?.origin?.shipment_type?.slice(0, 3);
     const importExport = form.values?.import_export;
     const payload = {
       origin_code: originCode,
@@ -627,27 +665,34 @@ const CustomerRequestForm = (
     })
       .then((res) => res.json().catch(() => null))
       .then((data) => {
-        const minVal =
-          data?.freight_min_total_rate ?? data?.min_total_rate;
-        const maxVal =
-          data?.freight_max_total_rate ?? data?.max_total_rate;
-        const totalVal =
-          data?.freight_total_rate ?? data?.total_rate;
+        const minVal = data?.freight_min_total_rate ?? data?.min_total_rate;
+        const maxVal = data?.freight_max_total_rate ?? data?.max_total_rate;
+        const totalVal = data?.freight_total_rate ?? data?.total_rate;
         const minRate = minVal != null ? Number(minVal) : NaN;
         const maxRate = maxVal != null ? Number(maxVal) : NaN;
         const totalRate = totalVal != null ? Number(totalVal) : NaN;
+        const minCurrency =
+          data?.freight_min_total_rate_currency ??
+          data?.min_total_rate_currency ??
+          null;
+        const maxCurrency =
+          data?.freight_max_total_rate_currency ??
+          data?.max_total_rate_currency ??
+          null;
         if (!Number.isNaN(minRate) && !Number.isNaN(maxRate)) {
           setEstimatedPriceRange({
             min_total_rate: minRate,
             max_total_rate: maxRate,
-            total_rate: totalRate,
+            total_rate: Number.isNaN(totalRate) ? null : totalRate,
+            min_currency: minCurrency,
+            max_currency: maxCurrency,
           });
         } else {
-          setEstimatedPriceRange({ min_total_rate: null, max_total_rate: null, total_rate: null });
+          setEstimatedPriceRange(EMPTY_ESTIMATED_PRICE_RANGE);
         }
       })
       .catch(() => {
-        setEstimatedPriceRange({ min_total_rate: null, max_total_rate: null, total_rate: null });
+        setEstimatedPriceRange(EMPTY_ESTIMATED_PRICE_RANGE);
       });
   }, [
     originCode,
@@ -1261,7 +1306,10 @@ const CustomerRequestForm = (
     }
 
     const readyDate = values.result?.[0]?.origin?.ready_date;
-    const shipmentTerms = values.result?.[0]?.origin?.shipment_type?.slice(0, 3);
+    const shipmentTerms = values.result?.[0]?.origin?.shipment_type?.slice(
+      0,
+      3,
+    );
     const importExport = values.import_export;
     const tariffPayload = {
       origin_code: originCode,
@@ -1499,7 +1547,7 @@ const CustomerRequestForm = (
           <Flex
             justify="space-between"
             align="stretch"
-            gap={{base:"", md:"lg"}}
+            gap={{ base: "", md: "lg" }}
             w={"100%"}
             style={{
               transform: "translateY(-100px)",
@@ -1667,7 +1715,7 @@ const CustomerRequestForm = (
               orientation="vertical"
               my={16}
               color={"rgb(0,33,95)"}
-              display={{base: "none", md: "block"}}
+              display={{ base: "none", md: "block" }}
             />
             {/* RIGHT PRICE SECTION */}
             <Box
@@ -1684,23 +1732,26 @@ const CustomerRequestForm = (
               <Text fw={600} mb={8} fz={20} c="rgb(0,33,95)">
                 Estimated Freight Price Range
               </Text>
-              {estimatedPriceRange.total_rate != null ? (
-                <Text fw={800} size="md">
-                  $ {estimatedPriceRange.total_rate.toLocaleString()}{" "}
-                  <Text span size="sm">
-                    {form.values.typeofBooking === "FCL" ? "/ctr" : form.values.typeofBooking === "LCL" ? "/cbm" : "/kg"}
+              {(() => {
+                const priceLabel =
+                  formatEstimatedFreightPrice(estimatedPriceRange);
+                return priceLabel ? (
+                  <Text fw={800} size="md">
+                    {priceLabel}{" "}
+                    <Text span size="sm">
+                      {form.values.typeofBooking === "FCL"
+                        ? "/ctr"
+                        : form.values.typeofBooking === "LCL"
+                          ? "/cbm"
+                          : "/kg"}
+                    </Text>
                   </Text>
-                  {/* {"  -  "}$
-                  {estimatedPriceRange.max_total_rate.toLocaleString()}{" "}
-                  <Text span size="sm">
-                    {form.values.typeofBooking === "FCL" ? "/ctr" : form.values.typeofBooking === "LCL" ? "/cbm" : "/kg"}
-                  </Text> */}
-                </Text>
-              ) : (
-                <Text fw={600} size="sm" c="rgba(0,0,0,0.8)">
-                  No Freight Price available for this route
-                </Text>
-              )}
+                ) : (
+                  <Text fw={600} size="sm" c="rgba(0,0,0,0.8)">
+                    No Freight Price available for this route
+                  </Text>
+                );
+              })()}
               <Flex mt="sm" gap={6} align="flex-start">
                 <IconInfoCircle size={16} style={{ marginTop: 2 }} />
                 <Text size="xs" c="rgba(0,0,0,0.6)">
@@ -2126,7 +2177,6 @@ const CustomerRequestForm = (
                   />
                 </Grid.Col>
 
-
                 <Grid.Col span={isMobile ? 12 : 6}>
                   <Select
                     withAsterisk
@@ -2160,7 +2210,7 @@ const CustomerRequestForm = (
                               },
                             ]
                           : [],
-                        }));
+                      }));
                     }}
                     styles={{
                       dropdown: { maxHeight: 200, overflowY: "auto" },
@@ -2168,22 +2218,22 @@ const CustomerRequestForm = (
                         fontSize: isMobile
                           ? TYPOGRAPHY.body.small
                           : TYPOGRAPHY.body.normal,
-                        },
-                        input: {
-                          fontSize: isMobile
+                      },
+                      input: {
+                        fontSize: isMobile
                           ? TYPOGRAPHY.body.small
                           : TYPOGRAPHY.body.normal,
-                        },
+                      },
                       label: {
                         fontSize: isMobile
                           ? TYPOGRAPHY.body.small
                           : TYPOGRAPHY.body.normal,
-                        },
-                        error: {
-                          fontSize: isMobile
+                      },
+                      error: {
+                        fontSize: isMobile
                           ? TYPOGRAPHY.body.xsmall
                           : TYPOGRAPHY.body.small,
-                        },
+                      },
                     }}
                     radius="md"
                     error={form.errors?.result?.[0]?.origin?.shipment_type}

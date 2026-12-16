@@ -46,7 +46,7 @@ const Mission = () => {
           mb={30}
           size={isMobile ? TYPOGRAPHY.h4.mobile : TYPOGRAPHY.h3.desktop}
         >
-          {highlightText("Our Edge: # Tech + People #")}
+          {highlightText("Our Edge: Logistics Expertise #Powered by Technology#")}
         </Title>
         <Text
           c={COLORS.textColor}
@@ -57,8 +57,7 @@ const Mission = () => {
             whiteSpace: "pre-line",
           }}
         >
-          We’re not traditional forwarders — we’re <b>tech-enabled logistics partners</b>.
-          Our operational, customs, and project specialists work alongside our IT and product teams to convert process-driven playbooks into <b>digital workflows</b> that reduce admin, improve speed, and deliver consistency.
+          At Pentagon Group, we combine deep freight forwarding expertise with smart digital solutions to deliver seamless logistics services. Our experienced operations, customs, warehousing, and project logistics teams work alongside our technology specialists to streamline processes, enhance shipment visibility, improve operational efficiency, and ensure consistent service across every shipment.
         </Text>
       </Box>
       <Flex direction={"column"} gap={"xl"}>
